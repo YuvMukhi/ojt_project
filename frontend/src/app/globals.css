@@ -1,30 +1,60 @@
 @import "tailwindcss";
 
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-display), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
 :root {
-  --canvas: #f4f6fa;
+  --canvas: #f7f8fa;
   --surface: #ffffff;
-  --surface-muted: #f8fafc;
-  --nav-bg: #0f172a;
-  --nav-border: #1e293b;
-  --border: #e2e8f0;
-  --text: #0f172a;
-  --text-muted: #475569;
-  --blue: #0284c7;
-  --blue-dark: #0369a1;
-  --blue-soft: #e0f2fe;
-  --emerald: #059669;
-  --emerald-dark: #047857;
-  --emerald-soft: #d1fae5;
-  --amber: #d97706;
-  --amber-soft: #fef3c7;
-  --teal: #0d9488;
-  --teal-soft: #ccfbf1;
-  --orange: #ea580c;
-  --orange-soft: #ffedd5;
+  --border-subtle: rgba(15, 23, 42, 0.08);
+  --border-strong: rgba(15, 23, 42, 0.14);
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
 }
 
 body {
   background-color: var(--canvas);
-  color: var(--text);
+  background-image: radial-gradient(rgba(15, 23, 42, 0.045) 1px, transparent 1px);
+  background-size: 24px 24px;
+  color: var(--text-primary);
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.025em;
+}
+
+.card-elevated {
+  background: #ffffff;
+  border: 1px solid var(--border-subtle);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 10px 28px -14px rgba(15, 23, 42, 0.08);
+}
+
+.card-subtle {
+  background: #ffffff;
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+/* Crisp custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.25);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.45);
 }
