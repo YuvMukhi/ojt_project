@@ -49,3 +49,34 @@ def test_multi_sheet_excel_and_instant_metadata_summary(tmp_path: Path):
     joins = find_validated_joins(dfs)
     assert len(joins) == 1
     assert joins[0].overlap_count == 2
+
+
+def test_fuzzy_filename_matching_resolves_single_file_with_typo():
+    from app.chat_with_data.summary_handler import handle_metadata_query
+
+    def _u(fname: str, col: str):
+        return {
+            "filename": fname,
+            "sheet_name": "Sheet1",
+            "table_name": fname.lower().replace(" ", "_"),
+            "profile": {
+                "row_count": 10,
+                "column_count": 1,
+                "columns": [{"name": col, "dtype": "str", "null_count": 0, "distinct_count": 10}],
+            },
+        }
+
+    units = [
+        _u("Company_Employee_Benefits_Joinable.xlsx", "healthplan"),
+        _u("Company_HR_Supplementary_Data (1).xlsx", "staffid"),
+        _u("Company_HR_Sample_Data (1).xlsx", "dept"),
+        _u("Company_Employee_Details_Joinable.xlsx", "city"),
+    ]
+    res = handle_metadata_query(
+        "tell me the column names of the file company hr supplemntary data(1)",
+        units,
+    )
+    assert res is not None
+    assert len(res["rows"]) == 1
+    assert res["rows"][0]["file"] == "Company_HR_Supplementary_Data (1).xlsx"
+    assert res["rows"][0]["column_name"] == "staffid"
