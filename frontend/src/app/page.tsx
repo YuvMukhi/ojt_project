@@ -27,29 +27,32 @@ export default function UnifiedWorkspacePage() {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--bg)]">
-      {/* Clean Enterprise Top Navigation Bar */}
-      <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-[var(--border)] bg-white px-5">
+    <div className="min-h-screen bg-[var(--canvas)]">
+      {/* Dark Slate Top Navigation Bar for crisp contrast & multi-tone hierarchy */}
+      <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-[var(--nav-border)] bg-[var(--nav-bg)] px-5 text-white shadow-sm">
         <div className="flex items-center gap-6">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-md bg-[var(--accent)] text-white">
-              <BarChart3 className="h-4 w-4" />
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-500 text-white shadow-sm">
+              <BarChart3 className="h-5 w-5" />
             </div>
             <div className="leading-tight">
-              <div className="text-sm font-semibold tracking-tight text-[var(--text)]">
+              <div className="text-sm font-semibold tracking-tight text-white">
                 Analytics & Document Workspace
+              </div>
+              <div className="text-[11px] text-slate-400">
+                Data Query Engine & Office Deck Studio
               </div>
             </div>
           </div>
 
-          <nav className="flex items-center gap-1">
+          <nav className="flex items-center gap-1.5 rounded-lg bg-slate-800/80 p-1">
             <button
               type="button"
               onClick={() => setTab("data")}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-2 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
                 tab === "data"
-                  ? "bg-[var(--accent-soft)] text-[var(--accent)]"
-                  : "text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
+                  ? "bg-sky-500 text-white shadow-sm"
+                  : "text-slate-300 hover:bg-slate-700/70 hover:text-white"
               }`}
             >
               <FileSpreadsheet className="h-3.5 w-3.5" />
@@ -58,10 +61,10 @@ export default function UnifiedWorkspacePage() {
             <button
               type="button"
               onClick={() => setTab("studio")}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-2 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
                 tab === "studio"
-                  ? "bg-[var(--accent-soft)] text-[var(--accent)]"
-                  : "text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
+                  ? "bg-emerald-500 text-white shadow-sm"
+                  : "text-slate-300 hover:bg-slate-700/70 hover:text-white"
               }`}
             >
               <Presentation className="h-3.5 w-3.5" />
@@ -72,29 +75,29 @@ export default function UnifiedWorkspacePage() {
 
         <div className="flex items-center gap-2 text-xs">
           <span
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-medium ${
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium ${
               apiOnline === true
-                ? "border-emerald-200 bg-[var(--success-soft)] text-[var(--success)]"
+                ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30"
                 : apiOnline === false
-                ? "border-red-200 bg-red-50 text-red-700"
-                : "border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-muted)]"
+                ? "bg-rose-500/15 text-rose-300 ring-1 ring-rose-500/30"
+                : "bg-slate-700/60 text-slate-300"
             }`}
           >
             <span
-              className={`h-1.5 w-1.5 rounded-full ${
+              className={`h-2 w-2 rounded-full ${
                 apiOnline === true
-                  ? "bg-emerald-600"
+                  ? "bg-emerald-400"
                   : apiOnline === false
-                  ? "bg-red-600"
-                  : "bg-gray-400"
+                  ? "bg-rose-400"
+                  : "bg-slate-400"
               }`}
             />
-            {apiOnline === true ? "API Online" : apiOnline === false ? "API Offline" : "Connecting..."}
+            {apiOnline === true ? "Engine Connected" : apiOnline === false ? "Engine Offline" : "Checking..."}
           </span>
         </div>
       </header>
 
-      {/* Keep both workspaces mounted for instant 0ms tab switching and preserved state */}
+      {/* Both workspaces remain mounted for instant 0ms switching */}
       <main>
         <div className={tab === "data" ? "block" : "hidden"}>
           <DataWorkspace onSendToStudio={handleSendToStudio} />

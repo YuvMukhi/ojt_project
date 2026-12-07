@@ -4,14 +4,19 @@ import {
   ChevronDown,
   ChevronRight,
   Code2,
+  Database,
   Download,
   FileSpreadsheet,
+  GitMerge,
+  Layers,
   Loader2,
   Plus,
   Presentation,
   RotateCcw,
   Send,
+  Table2,
   Trash2,
+  UploadCloud,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -47,20 +52,20 @@ function exportCsv(columns: string[], rows: Record<string, unknown>[]) {
 function SqlDrawer({ sql }: { sql: string }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="rounded-md border border-[var(--border)] bg-[var(--surface-subtle)]">
+    <div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center justify-between px-3 py-2 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text)] cursor-pointer"
+        className="flex w-full items-center justify-between px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
       >
         <span className="flex items-center gap-1.5">
-          <Code2 className="h-3.5 w-3.5" />
-          SQL Query
+          <Code2 className="h-3.5 w-3.5 text-sky-600" />
+          Inspect Generated SQL
         </span>
         {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
       </button>
       {open && (
-        <pre className="overflow-x-auto border-t border-[var(--border)] p-3 text-xs font-mono text-[var(--text)]">
+        <pre className="overflow-x-auto border-t border-slate-200 bg-slate-900 p-3.5 text-xs font-mono text-sky-100">
           {sql}
         </pre>
       )}
@@ -77,7 +82,9 @@ export function DataWorkspace({
   const [sessionId] = useState(() => `sess-${Date.now()}`);
   const [files, setFiles] = useState<DatasetFile[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [expandedFileId, setExpandedFileId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [question, setQuestion] = useState("");
   const [thread, setThread] = useState<ThreadItem[]>([]);
 
@@ -105,7 +112,8 @@ export function DataWorkspace({
         const uploaded = await workspaceApi.uploadFile(f);
         setFiles((prev) => [uploaded, ...prev]);
         setSelectedIds((prev) => (prev.includes(uploaded.id) ? prev : [...prev, uploaded.id]));
-        toast.success(`Loaded ${uploaded.filename} (${uploaded.row_count} rows)`);
+        setExpandedFileId(uploaded.id);
+        toast.success(`Loaded ${uploaded.filename} (${uploaded.row_count.toLocaleString()} rows)`);
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Upload failed");
@@ -189,44 +197,71 @@ export function DataWorkspace({
     return `## ${item.question}\n${res.answer}\n\n## Supporting Data\n${previewRows}`;
   }
 
+  const totalRows = files.reduce((acc, f) => acc + f.row_count, 0);
+  const totalSheets = files.reduce((acc, f) => acc + f.sheet_count, 0);
+
   return (
-    <div className="flex h-[calc(100vh-3.5rem)]">
-      {/* Left Dataset Panel */}
-      <aside className="hidden w-72 shrink-0 flex-col border-r border-[var(--border)] bg-white md:flex">
-        <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-3">
-          <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-            Loaded Datasets ({files.length})
-          </span>
+    <div
+      className="flex h-[calc(100vh-4rem)]"
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragging(false);
+        handleUpload(e.dataTransfer.files);
+      }}
+    >
+      {/* Left Dataset Explorer Sidebar */}
+      <aside className="hidden w-80 shrink-0 flex-col border-r border-slate-200 bg-white md:flex">
+        <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50/70 px-4 py-3.5">
+          <div className="flex items-center gap-2">
+            <Database className="h-4 w-4 text-sky-600" />
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-700">
+              Datasets ({files.length})
+            </span>
+          </div>
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={uploading}
-            className="inline-flex items-center gap-1 rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1 text-xs font-medium text-[var(--text)] hover:bg-gray-100 cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-md bg-sky-600 px-2.5 py-1 text-xs font-medium text-white shadow-xs hover:bg-sky-700 cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
-            Add
+            Upload
           </button>
         </div>
 
-        <div className="flex-1 space-y-2 overflow-y-auto p-3">
+        <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5">
           {files.length === 0 ? (
-            <div className="rounded-md border border-dashed border-[var(--border)] p-4 text-center text-xs text-[var(--text-muted)]">
-              No CSV or Excel files loaded. Click <strong>+</strong> below or <strong>Add</strong> above to upload.
-            </div>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="flex w-full flex-col items-center justify-center rounded-xl border-2 border-dashed border-sky-200 bg-sky-50/40 p-6 text-center transition-colors hover:border-sky-400 hover:bg-sky-50 cursor-pointer"
+            >
+              <UploadCloud className="mb-2 h-7 w-7 text-sky-600" />
+              <span className="text-xs font-semibold text-slate-800">Drop CSV or Excel here</span>
+              <span className="mt-1 text-[11px] text-slate-500">
+                Supports multi-sheet .xlsx & cross-file joins
+              </span>
+            </button>
           ) : (
             files.map((f) => {
               const checked = selectedIds.includes(f.id);
+              const expanded = expandedFileId === f.id;
               return (
                 <div
                   key={f.id}
-                  className={`rounded-md border p-2.5 text-xs transition-colors ${
+                  className={`rounded-lg border transition-all ${
                     checked
-                      ? "border-[var(--accent)] bg-[var(--accent-soft)]/50"
-                      : "border-[var(--border)] bg-white"
+                      ? "border-sky-300 bg-sky-50/40 shadow-xs"
+                      : "border-slate-200 bg-white hover:border-slate-300"
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <label className="flex min-w-0 flex-1 items-start gap-2 cursor-pointer">
+                  <div className="flex items-start justify-between gap-2 p-3">
+                    <label className="flex min-w-0 flex-1 items-start gap-2.5 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={checked}
@@ -235,69 +270,186 @@ export function DataWorkspace({
                             prev.includes(f.id) ? prev.filter((x) => x !== f.id) : [...prev, f.id]
                           )
                         }
-                        className="mt-0.5 accent-[var(--accent)]"
+                        className="mt-0.5 h-3.5 w-3.5 accent-sky-600"
                       />
                       <div className="min-w-0">
-                        <div className="truncate font-medium text-[var(--text)]">{f.filename}</div>
-                        <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                          {f.row_count.toLocaleString()} rows • {f.sheet_count}{" "}
-                          {f.sheet_count === 1 ? "sheet" : "sheets"}
+                        <div className="truncate text-xs font-semibold text-slate-900">
+                          {f.filename}
+                        </div>
+                        <div className="mt-1 flex flex-wrap gap-1.5">
+                          <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-800">
+                            {f.row_count.toLocaleString()} rows
+                          </span>
+                          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                            {f.sheet_count} {f.sheet_count === 1 ? "sheet" : "sheets"}
+                          </span>
                         </div>
                       </div>
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(f.id)}
-                      className="rounded p-1 text-[var(--text-muted)] hover:bg-red-50 hover:text-red-600 cursor-pointer"
-                      title="Remove dataset"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    <div className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedFileId(expanded ? null : f.id)}
+                        className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                        title="Inspect columns"
+                      >
+                        {expanded ? (
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        ) : (
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(f.id)}
+                        className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                        title="Remove dataset"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
+
+                  {expanded && (
+                    <div className="border-t border-slate-200/80 bg-white/80 px-3 py-2 text-[11px]">
+                      {f.units.map((u) => (
+                        <div key={u.table_name} className="mb-2 last:mb-0">
+                          {u.sheet_name && (
+                            <div className="mb-1 font-semibold text-teal-700">
+                              Sheet: {u.sheet_name}
+                            </div>
+                          )}
+                          <div className="flex flex-wrap gap-1">
+                            {u.profile.columns.map((c) => (
+                              <span
+                                key={c.name}
+                                className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] text-slate-700"
+                              >
+                                {c.name}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               );
             })
           )}
         </div>
 
-        <div className="border-t border-[var(--border)] p-3">
+        <div className="border-t border-slate-200 bg-slate-50/70 p-3">
           <button
             type="button"
             onClick={handleReset}
-            className="flex w-full items-center justify-center gap-1.5 rounded-md border border-[var(--border)] px-3 py-1.5 text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)] cursor-pointer"
+            className="flex w-full items-center justify-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            Clear Session
+            New Analysis Session
           </button>
         </div>
       </aside>
 
-      {/* Main Query & Results Column */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex-1 overflow-y-auto p-5">
+      {/* Main Content Area */}
+      <div className="relative flex min-w-0 flex-1 flex-col">
+        {dragging && (
+          <div className="pointer-events-none absolute inset-4 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-sky-500 bg-sky-50/90">
+            <div className="text-center">
+              <UploadCloud className="mx-auto mb-2 h-10 w-10 text-sky-600" />
+              <div className="text-sm font-semibold text-sky-900">Drop CSV or Excel files to upload</div>
+            </div>
+          </div>
+        )}
+
+        <div className="flex-1 overflow-y-auto p-5 sm:p-6">
           <div className="mx-auto max-w-4xl space-y-5">
+            {/* Compact Multi-Color KPI Strip */}
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-lg border border-slate-200 bg-white p-3.5 shadow-2xs">
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                  <FileSpreadsheet className="h-3.5 w-3.5 text-sky-600" />
+                  Loaded Files
+                </div>
+                <div className="mt-1 text-xl font-bold text-slate-900">{files.length}</div>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-white p-3.5 shadow-2xs">
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                  <Table2 className="h-3.5 w-3.5 text-emerald-600" />
+                  Total Rows
+                </div>
+                <div className="mt-1 text-xl font-bold text-slate-900">
+                  {totalRows.toLocaleString()}
+                </div>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-white p-3.5 shadow-2xs">
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                  <Layers className="h-3.5 w-3.5 text-amber-600" />
+                  Active Sheets
+                </div>
+                <div className="mt-1 text-xl font-bold text-slate-900">{totalSheets}</div>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-white p-3.5 shadow-2xs">
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                  <GitMerge className="h-3.5 w-3.5 text-teal-600" />
+                  Queries Run
+                </div>
+                <div className="mt-1 text-xl font-bold text-slate-900">{thread.length}</div>
+              </div>
+            </div>
+
             {thread.length === 0 ? (
-              <div className="rounded-lg border border-[var(--border)] bg-white p-8">
-                <h2 className="text-base font-semibold text-[var(--text)]">Data Analysis Workspace</h2>
-                <p className="mt-1 text-sm text-[var(--text-muted)]">
-                  Upload CSV or multi-sheet Excel workbooks using the <strong>+</strong> button
-                  below, then query, join, summarize, chart, or export results. Supports multi-turn
-                  follow-ups and automatic cross-file join detection.
-                </p>
-                <div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="rounded-xl border border-slate-200 bg-white p-7 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <h2 className="text-lg font-semibold text-slate-900">
+                      Query & Explore Your Data
+                    </h2>
+                    <p className="mt-1 text-sm text-slate-600">
+                      Click the <strong>+</strong> button below (or drag & drop files anywhere) to
+                      load CSV or multi-sheet Excel workbooks. Ask plain-English questions, join
+                      across sheets, export CSVs, or send findings straight to Document Studio.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {[
-                    "Summarize my uploaded datasets",
-                    "What are the column names?",
-                    "Show top 10 records sorted by highest value",
-                    "Calculate totals and averages grouped by category",
+                    {
+                      text: "Summarize my uploaded datasets",
+                      tag: "Instant Summary",
+                      color: "bg-sky-50 text-sky-700 border-sky-200",
+                    },
+                    {
+                      text: "What are the column names?",
+                      tag: "Schema View",
+                      color: "bg-teal-50 text-teal-700 border-teal-200",
+                    },
+                    {
+                      text: "Show top 10 records sorted by highest value",
+                      tag: "Ranking",
+                      color: "bg-amber-50 text-amber-700 border-amber-200",
+                    },
+                    {
+                      text: "Calculate totals and averages grouped by category",
+                      tag: "Aggregation",
+                      color: "bg-emerald-50 text-emerald-700 border-emerald-200",
+                    },
                   ].map((sample) => (
                     <button
-                      key={sample}
+                      key={sample.text}
                       type="button"
-                      onClick={() => handleAsk(sample)}
-                      className="rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2.5 text-left text-xs font-medium text-[var(--text)] hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]/40 cursor-pointer"
+                      onClick={() => handleAsk(sample.text)}
+                      className="group flex flex-col items-start gap-1.5 rounded-lg border border-slate-200 bg-slate-50/60 p-3.5 text-left transition-all hover:border-sky-400 hover:bg-white hover:shadow-xs cursor-pointer"
                     >
-                      {sample}
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${sample.color}`}
+                      >
+                        {sample.tag}
+                      </span>
+                      <span className="text-xs font-medium text-slate-800 group-hover:text-sky-700">
+                        {sample.text}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -305,38 +457,44 @@ export function DataWorkspace({
             ) : (
               thread.map((item) => (
                 <div key={item.id} className="space-y-3">
-                  {/* User Query Header */}
-                  <div className="flex items-center justify-between rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] px-4 py-2.5">
-                    <span className="text-sm font-medium text-[var(--text)]">{item.question}</span>
+                  {/* Query Header Strip */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50/70 px-4 py-2.5">
+                    <span className="text-sm font-semibold text-slate-900">{item.question}</span>
                     {item.result && (
-                      <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
-                        <span className="rounded border border-[var(--border)] bg-white px-2 py-0.5 font-medium">
-                          {item.result.context_mode === "RELATED" ? "Follow-up" : "Standalone"}
+                      <div className="flex items-center gap-2 text-[11px]">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 font-semibold ${
+                            item.result.context_mode === "RELATED"
+                              ? "bg-amber-100 text-amber-800"
+                              : "bg-sky-100 text-sky-800"
+                          }`}
+                        >
+                          {item.result.context_mode === "RELATED" ? "Follow-up" : "New Query"}
                         </span>
-                        <span>{item.result.latency_ms} ms</span>
+                        <span className="font-mono text-slate-500">{item.result.latency_ms} ms</span>
                       </div>
                     )}
                   </div>
 
                   {/* Result Card */}
                   {item.loading ? (
-                    <div className="flex items-center gap-2 rounded-md border border-[var(--border)] bg-white p-4 text-xs text-[var(--text-muted)]">
-                      <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
-                      Executing query...
+                    <div className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white p-5 text-xs font-medium text-slate-600 shadow-2xs">
+                      <Loader2 className="h-4 w-4 animate-spin text-sky-600" />
+                      Running query and preparing visual summary...
                     </div>
                   ) : item.result ? (
-                    <div className="space-y-4 rounded-md border border-[var(--border)] bg-white p-5">
-                      <p className="text-sm leading-relaxed text-[var(--text)]">
+                    <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+                      <p className="text-sm leading-relaxed text-slate-800">
                         {item.result.answer}
                       </p>
 
                       {item.result.join_paths.length > 0 && (
                         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                          <span className="font-medium text-[var(--text-muted)]">Validated joins:</span>
+                          <span className="font-semibold text-slate-600">Validated Joins:</span>
                           {item.result.join_paths.map((jp, i) => (
                             <span
                               key={i}
-                              className="rounded bg-[var(--success-soft)] px-2 py-0.5 font-mono text-[var(--success)]"
+                              className="rounded-md bg-emerald-50 px-2 py-0.5 font-mono text-emerald-700 ring-1 ring-emerald-200"
                             >
                               {jp}
                             </span>
@@ -347,24 +505,24 @@ export function DataWorkspace({
                       {item.result.chart_spec && <DataChart spec={item.result.chart_spec} />}
 
                       {item.result.columns.length > 0 && item.result.rows.length > 0 && (
-                        <div className="space-y-2">
+                        <div className="space-y-2.5">
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-xs text-[var(--text-muted)]">
-                              {item.result.row_count} row(s)
+                            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
+                              {item.result.row_count.toLocaleString()} row(s)
                             </span>
                             <div className="flex items-center gap-2">
                               <button
                                 type="button"
                                 onClick={() => exportCsv(item.result!.columns, item.result!.rows)}
-                                className="inline-flex items-center gap-1.5 rounded border border-[var(--border)] bg-white px-2.5 py-1 text-xs font-medium text-[var(--text)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+                                className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
                               >
-                                <Download className="h-3.5 w-3.5" />
+                                <Download className="h-3.5 w-3.5 text-sky-600" />
                                 Export CSV
                               </button>
                               <button
                                 type="button"
                                 onClick={() => onSendToStudio(buildStudioBrief(item))}
-                                className="inline-flex items-center gap-1.5 rounded bg-[var(--accent)] px-2.5 py-1 text-xs font-medium text-white hover:bg-[var(--accent-hover)] cursor-pointer"
+                                className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white shadow-2xs hover:bg-emerald-700 cursor-pointer"
                               >
                                 <Presentation className="h-3.5 w-3.5" />
                                 Send to Document Studio
@@ -372,22 +530,22 @@ export function DataWorkspace({
                             </div>
                           </div>
 
-                          <div className="overflow-x-auto rounded-md border border-[var(--border)]">
+                          <div className="overflow-x-auto rounded-lg border border-slate-200">
                             <table className="w-full text-left text-xs">
-                              <thead className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-muted)]">
+                              <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
                                 <tr>
                                   {item.result.columns.map((c) => (
-                                    <th key={c} className="whitespace-nowrap px-3 py-2 font-semibold">
+                                    <th key={c} className="whitespace-nowrap px-3.5 py-2.5 font-semibold">
                                       {c}
                                     </th>
                                   ))}
                                 </tr>
                               </thead>
-                              <tbody className="divide-y divide-[var(--border)]">
+                              <tbody className="divide-y divide-slate-100">
                                 {item.result.rows.slice(0, 50).map((row, idx) => (
-                                  <tr key={idx} className="hover:bg-[var(--surface-subtle)]">
+                                  <tr key={idx} className="hover:bg-sky-50/40">
                                     {item.result!.columns.map((c) => (
-                                      <td key={c} className="whitespace-nowrap px-3 py-2">
+                                      <td key={c} className="whitespace-nowrap px-3.5 py-2 text-slate-800">
                                         {row[c] === null || row[c] === undefined ? "—" : String(row[c])}
                                       </td>
                                     ))}
@@ -409,7 +567,7 @@ export function DataWorkspace({
         </div>
 
         {/* Bottom Query Bar with + Upload Button on Left */}
-        <div className="border-t border-[var(--border)] bg-white px-4 py-3">
+        <div className="border-t border-slate-200 bg-white px-4 py-3.5 shadow-[0_-2px_10px_rgba(15,23,42,0.03)]">
           <div className="mx-auto max-w-4xl">
             <input
               ref={fileInputRef}
@@ -424,19 +582,19 @@ export function DataWorkspace({
                 e.preventDefault();
                 handleAsk();
               }}
-              className="flex items-center gap-2"
+              className="flex items-center gap-2.5"
             >
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploading}
                 title="Upload CSV or Excel file"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent)] cursor-pointer disabled:opacity-50"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-sky-200 bg-sky-50 text-sky-700 transition-colors hover:bg-sky-100 cursor-pointer disabled:opacity-50"
               >
                 {uploading ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
-                  <Plus className="h-4 w-4" />
+                  <Plus className="h-5 w-5" />
                 )}
               </button>
 
@@ -445,33 +603,21 @@ export function DataWorkspace({
                 onChange={(e) => setQuestion(e.target.value)}
                 placeholder={
                   files.length > 0
-                    ? `Query ${selectedIds.length || files.length} selected dataset(s)...`
-                    : "Click + to upload a CSV or Excel file, then enter your question..."
+                    ? `Ask a question across ${selectedIds.length || files.length} selected dataset(s)...`
+                    : "Click + to upload a CSV or Excel workbook, then ask your question..."
                 }
-                className="h-10 flex-1 rounded-md border border-[var(--border)] bg-white px-3.5 text-sm text-[var(--text)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+                className="h-11 flex-1 rounded-lg border border-slate-200 bg-slate-50/50 px-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/15"
               />
 
               <button
                 type="submit"
                 disabled={!question.trim()}
-                className="inline-flex h-10 items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 text-sm font-medium text-white hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+                className="inline-flex h-11 items-center gap-2 rounded-lg bg-sky-600 px-5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-sky-700 disabled:opacity-50 cursor-pointer"
               >
-                <Send className="h-3.5 w-3.5" />
+                <Send className="h-4 w-4" />
                 Run
               </button>
             </form>
-            {files.length > 0 && (
-              <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)]">
-                <FileSpreadsheet className="h-3 w-3" />
-                <span>
-                  Active:{" "}
-                  {files
-                    .filter((f) => selectedIds.includes(f.id))
-                    .map((f) => f.filename)
-                    .join(", ") || "All uploaded files"}
-                </span>
-              </div>
-            )}
           </div>
         </div>
       </div>
