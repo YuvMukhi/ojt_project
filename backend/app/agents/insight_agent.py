@@ -83,6 +83,19 @@ def narrate_insight(
     if not rows:
         return ("The query executed successfully but returned no matching rows.", 0)
 
+    # Fast deterministic narration for single-row or concise results (saves a 2nd LLM roundtrip -> ~2x faster UI)
+    if len(rows) == 1:
+        summary_pairs = ", ".join(f"**{k}**: {v}" for k, v in rows[0].items())
+        prefix = f"{fallback_explanation} " if fallback_explanation else ""
+        return (f"{prefix}{summary_pairs}.".strip(), 0)
+
+    if len(rows) <= 15 and fallback_explanation:
+        top = ", ".join(f"{k}={v}" for k, v in list(rows[0].items())[:3])
+        return (
+            f"{fallback_explanation} Returned {len(rows)} rows (top entry: {top}).",
+            0,
+        )
+
     if not llm.is_configured:
         preview = ", ".join(f"{k}={v}" for k, v in list(rows[0].items())[:4])
         return (

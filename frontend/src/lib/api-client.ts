@@ -15,7 +15,7 @@ import type {
   UploadedFileOut,
 } from "@/lib/api-types";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+const API_BASE = "/backend";
 
 // Open-access active persona (defaults to full-access Admin; switchable in sidebar for governance demos)
 let activeDemoUser = "demo-admin";

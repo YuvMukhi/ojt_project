@@ -9,13 +9,15 @@ import {
   Database,
   Download,
   FileSpreadsheet,
+  Loader2,
   MessageSquarePlus,
+  Plus,
   Send,
   ShieldAlert,
   Sparkles,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { ChartRenderer } from "@/components/chat/chart-renderer";
@@ -124,8 +126,10 @@ function ResultTable({
 
 export default function ChatPage() {
   const qc = useQueryClient();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [selectedFileIds, setSelectedFileIds] = useState<string[]>([]);
 
   const { data: conversations, isLoading: loadingConvs } = useQuery({
@@ -144,11 +148,21 @@ export default function ChatPage() {
     queryFn: api.listFiles,
   });
 
+  const uploadMut = useMutation({
+    mutationFn: api.uploadFile,
+    onSuccess: (res) => {
+      toast.success(`Uploaded & attached ${res.original_name} (${res.profile_json.row_count} rows)`);
+      setSelectedFileIds((prev) => (prev.includes(res.id) ? prev : [...prev, res.id]));
+      qc.invalidateQueries({ queryKey: ["files"] });
+    },
+    onError: (err: Error) => toast.error(err.message || "File upload failed"),
+  });
+
   const askMutation = useMutation({
     mutationFn: api.queryChat,
     onSuccess: (res) => {
+      setPendingQuestion(null);
       setActiveConvId(res.conversation_id);
-      setQuestion("");
       qc.invalidateQueries({ queryKey: ["conversations"] });
       qc.invalidateQueries({ queryKey: ["conversation", res.conversation_id] });
       if (res.status === "blocked") {
@@ -156,18 +170,27 @@ export default function ChatPage() {
       }
     },
     onError: (err: Error) => {
-      toast.error(err.message || "Failed to run query");
+      setPendingQuestion(null);
+      toast.error(err.message || "Failed to reach API. Make sure backend is running on port 8000.");
     },
   });
 
   function handleSend(q?: string) {
     const prompt = (q ?? question).trim();
     if (!prompt || askMutation.isPending) return;
+    setQuestion("");
+    setPendingQuestion(prompt);
     askMutation.mutate({
       question: prompt,
       conversation_id: activeConvId,
       file_ids: selectedFileIds.length ? selectedFileIds : undefined,
     });
+  }
+
+  function handleQuickUpload(fileList: FileList | null) {
+    if (!fileList) return;
+    Array.from(fileList).forEach((f) => uploadMut.mutate(f));
+    if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
   function toggleFile(id: string) {
@@ -186,7 +209,10 @@ export default function ChatPage() {
           variant="outline"
           size="sm"
           className="mb-3 w-full justify-start"
-          onClick={() => setActiveConvId(null)}
+          onClick={() => {
+            setActiveConvId(null);
+            setPendingQuestion(null);
+          }}
         >
           <MessageSquarePlus className="h-4 w-4" />
           New analysis
@@ -231,18 +257,26 @@ export default function ChatPage() {
                 <Skeleton className="h-20 w-3/4" />
                 <Skeleton className="h-44 w-full" />
               </div>
-            ) : messages.length === 0 ? (
+            ) : messages.length === 0 && !pendingQuestion ? (
               <div className="py-12 text-center">
                 <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)]">
                   <Sparkles className="h-6 w-6" />
                 </div>
                 <h1 className="text-xl font-semibold">Ask InsightForge anything</h1>
                 <p className="mx-auto mt-1 max-w-md text-sm text-[var(--text-muted)]">
-                  Every query is validated against your role, level, and department policy before
-                  execution. Attach uploaded CSV/Excel files below for ad-hoc analysis.
+                  Query company HR & Finance data or click the <strong>+</strong> button below to
+                  upload CSV/Excel files and chat with them directly.
                 </p>
                 <div className="mx-auto mt-6 grid max-w-2xl grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  {SUGGESTED_PROMPTS.map((prompt) => (
+                  {(selectedFileIds.length > 0
+                    ? [
+                        "Summarize my uploaded files",
+                        "What are the columns in my uploaded files?",
+                        "Show top 10 rows from the dataset",
+                        "Find key totals and averages in my uploaded data",
+                      ]
+                    : SUGGESTED_PROMPTS
+                  ).map((prompt) => (
                     <button
                       key={prompt}
                       onClick={() => handleSend(prompt)}
@@ -254,79 +288,91 @@ export default function ChatPage() {
                 </div>
               </div>
             ) : (
-              messages.map((msg) => (
-                <motion.div
-                  key={msg.id}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className={cn("flex", msg.role === "user" ? "justify-end" : "justify-start")}
-                >
-                  {msg.role === "user" ? (
-                    <div className="max-w-xl rounded-2xl bg-[var(--accent)] px-4 py-3 text-sm text-white shadow-sm">
-                      {msg.content}
-                    </div>
-                  ) : msg.status === "blocked" ? (
-                    <Card className="w-full border-amber-500/40 bg-amber-500/5 p-5">
-                      <div className="flex items-start gap-3">
-                        <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
-                        <div className="space-y-2">
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-semibold">Blocked by Policy</span>
-                            <Badge variant="warning">Governance Guard</Badge>
+              <>
+                {messages.map((msg) => (
+                  <motion.div
+                    key={msg.id}
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className={cn("flex", msg.role === "user" ? "justify-end" : "justify-start")}
+                  >
+                    {msg.role === "user" ? (
+                      <div className="max-w-xl rounded-2xl bg-[var(--accent)] px-4 py-3 text-sm text-white shadow-sm">
+                        {msg.content}
+                      </div>
+                    ) : msg.status === "blocked" ? (
+                      <Card className="w-full border-amber-500/40 bg-amber-500/5 p-5">
+                        <div className="flex items-start gap-3">
+                          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
+                          <div className="space-y-2">
+                            <div className="flex items-center gap-2">
+                              <span className="text-sm font-semibold">Blocked by Policy</span>
+                              <Badge variant="warning">Governance Guard</Badge>
+                            </div>
+                            <p className="text-sm text-[var(--text-muted)]">
+                              {msg.block_reason || msg.content}
+                            </p>
+                            {msg.sql_text && <SqlCollapsible sql={msg.sql_text} />}
                           </div>
-                          <p className="text-sm text-[var(--text-muted)]">
-                            {msg.block_reason || msg.content}
-                          </p>
-                          {msg.sql_text && <SqlCollapsible sql={msg.sql_text} />}
                         </div>
-                      </div>
-                    </Card>
-                  ) : (
-                    <Card className="w-full space-y-4 p-5">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2 text-xs font-semibold text-[var(--accent)]">
-                          <Database className="h-3.5 w-3.5" />
-                          InsightForge Analyst
+                      </Card>
+                    ) : (
+                      <Card className="w-full space-y-4 p-5">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--accent)]">
+                            <Database className="h-3.5 w-3.5" />
+                            InsightForge Analyst
+                          </div>
+                          {msg.result_json && (
+                            <Badge>{msg.result_json.row_count} row(s)</Badge>
+                          )}
                         </div>
+
+                        <p className="text-sm leading-relaxed whitespace-pre-wrap">{msg.content}</p>
+
+                        {msg.chart_spec && <ChartRenderer spec={msg.chart_spec as ChartSpec} />}
+
                         {msg.result_json && (
-                          <Badge>{msg.result_json.row_count} row(s)</Badge>
+                          <ResultTable
+                            columns={msg.result_json.columns}
+                            rows={msg.result_json.rows}
+                          />
                         )}
+
+                        {msg.sql_text && <SqlCollapsible sql={msg.sql_text} />}
+                      </Card>
+                    )}
+                  </motion.div>
+                ))}
+
+                {pendingQuestion && (
+                  <>
+                    <div className="flex justify-end">
+                      <div className="max-w-xl rounded-2xl bg-[var(--accent)] px-4 py-3 text-sm text-white shadow-sm">
+                        {pendingQuestion}
                       </div>
-
-                      <p className="text-sm leading-relaxed whitespace-pre-wrap">{msg.content}</p>
-
-                      {msg.chart_spec && <ChartRenderer spec={msg.chart_spec as ChartSpec} />}
-
-                      {msg.result_json && (
-                        <ResultTable
-                          columns={msg.result_json.columns}
-                          rows={msg.result_json.rows}
-                        />
-                      )}
-
-                      {msg.sql_text && <SqlCollapsible sql={msg.sql_text} />}
+                    </div>
+                    <Card className="space-y-3 p-5">
+                      <div className="flex items-center gap-2 text-xs font-medium text-[var(--accent)]">
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Generating governed SQL & analyzing results...
+                      </div>
+                      <Skeleton className="h-12 w-full" />
                     </Card>
-                  )}
-                </motion.div>
-              ))
-            )}
-
-            {askMutation.isPending && (
-              <Card className="space-y-3 p-5">
-                <Skeleton className="h-4 w-40" />
-                <Skeleton className="h-16 w-full" />
-              </Card>
+                  </>
+                )}
+              </>
             )}
           </div>
         </div>
 
-        {/* Composer */}
+        {/* Composer with + Upload button on the left */}
         <div className="border-t border-[var(--border)] bg-[var(--surface)] p-4">
           <div className="mx-auto max-w-4xl space-y-2.5">
             {uploadedFiles && uploadedFiles.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] font-medium text-[var(--text-muted)]">
-                  Attach files:
+                  Attached files:
                 </span>
                 {uploadedFiles.map((f) => {
                   const selected = selectedFileIds.includes(f.id);
@@ -358,10 +404,38 @@ export default function ChatPage() {
               }}
               className="flex items-center gap-2"
             >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".csv,.xlsx"
+                multiple
+                className="hidden"
+                onChange={(e) => handleQuickUpload(e.target.files)}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="md"
+                className="h-10 w-10 shrink-0 rounded-xl p-0"
+                title="Upload CSV or Excel file to chat with"
+                disabled={uploadMut.isPending}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                {uploadMut.isPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Plus className="h-5 w-5" />
+                )}
+              </Button>
+
               <Input
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
-                placeholder="Ask a question about HR, finance, or your attached CSV/Excel files..."
+                placeholder={
+                  selectedFileIds.length > 0
+                    ? "Ask a question about your attached CSV/Excel files..."
+                    : "Ask a question about HR, finance, or click + to upload CSV/Excel files..."
+                }
                 disabled={askMutation.isPending}
               />
               <Button type="submit" disabled={askMutation.isPending || !question.trim()}>

@@ -39,7 +39,7 @@ class Settings(BaseSettings):
 
     # Groq API (Free Tier — OpenAI-compatible)
     groq_api_key: str = Field(default="")
-    groq_model: str = Field(default="openai/gpt-oss-120b")
+    groq_model: str = Field(default="openai/gpt-oss-20b")
     groq_lite_model: str = Field(default="openai/gpt-oss-20b")
 
     # Gemini API (Free Tier)

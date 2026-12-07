@@ -99,7 +99,7 @@ class LLMClient:
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     def _call_groq(self, *, model: str, system_prompt: str, user_prompt: str) -> tuple[str, int]:
-        payload = {
+        payload: dict[str, Any] = {
             "model": model,
             "temperature": 0.1,
             "response_format": {"type": "json_object"},
@@ -108,6 +108,8 @@ class LLMClient:
                 {"role": "user", "content": user_prompt},
             ],
         }
+        if "gpt-oss" in model:
+            payload["reasoning_effort"] = "low"
         headers = {
             "Authorization": f"Bearer {self.settings.groq_api_key}",
             "Content-Type": "application/json",

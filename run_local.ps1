@@ -7,8 +7,8 @@ Push-Location "$Root\backend"
 & ".\.venv\Scripts\python.exe" "scripts\seed_data.py"
 Pop-Location
 
-Write-Host "=== 2. Starting FastAPI (:8000) and Next.js (:3000) ===" -ForegroundColor Green
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$Root\backend'; .\.venv\Scripts\uvicorn.exe app.main:app --host 0.0.0.0 --port 8000 --reload"
+Write-Host "=== 2. Starting FastAPI (127.0.0.1:8000) and Next.js (localhost:3000) ===" -ForegroundColor Green
+Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$Root\backend'; .\.venv\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8000"
 Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$Root\frontend'; npm run dev"
 
 Write-Host ""
