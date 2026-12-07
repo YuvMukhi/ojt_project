@@ -35,6 +35,8 @@ def generate_sql(
     metrics_text: str,
     dialect: str = "postgresql",
     join_hints: str | None = None,
+    conversation_context: str | None = None,
+    extracted_entities: dict | None = None,
 ) -> SQLGenerationResult:
     prompt_parts = [
         f"SQL Dialect: {dialect}",
@@ -43,6 +45,14 @@ def generate_sql(
     ]
     if join_hints:
         prompt_parts.append(f"VALIDATED JOIN HINTS:\n{join_hints}")
+    if extracted_entities:
+        prompt_parts.append(f"EXTRACTED QUERY INTENT & ENTITIES:\n{extracted_entities}")
+    if conversation_context:
+        prompt_parts.append(
+            "RELATED CONVERSATION CONTEXT (this is a follow-up to the turns below; "
+            "preserve prior filters/grouping unless the user changes them):\n"
+            f"{conversation_context}"
+        )
     prompt_parts.append(f"USER QUESTION:\n{question}")
 
     resp = llm.generate_json(

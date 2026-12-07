@@ -200,18 +200,54 @@ class FileService:
         self.db.delete(record)
         self.db.commit()
 
-    def build_duckdb_connection(self, files: list[UploadedFile]) -> duckdb.DuckDBPyConnection:
-        """Create an isolated in-memory DuckDB instance containing ONLY this user's requested files."""
+    def build_duckdb_connection(
+        self, files: list[UploadedFile]
+    ) -> tuple[duckdb.DuckDBPyConnection, dict[str, pd.DataFrame]]:
+        """Create an isolated in-memory DuckDB instance containing ONLY this user's requested files.
+
+        Supports multi-sheet Excel workbooks by registering each sheet as a table too.
+        Returns (connection, dataframes_by_table_name).
+        """
         conn = duckdb.connect(database=":memory:")
-        # Disable external file access inside DuckDB as defense-in-depth
         try:
             conn.execute("SET enable_external_access = false")
         except Exception:
             pass
 
+        dfs: dict[str, pd.DataFrame] = {}
         for f in files:
             raw = self.storage.read_bytes(f.storage_path)
             ext = Path(f.storage_path).suffix.lower()
-            df = load_dataframe_from_bytes(raw, ext)
-            conn.register(f.table_name, df)
-        return conn
+            if ext == ".xlsx":
+                xls = pd.ExcelFile(io.BytesIO(raw), engine="openpyxl")
+                sheet_names = xls.sheet_names
+                if len(sheet_names) <= 1:
+                    df = load_dataframe_from_bytes(raw, ext)
+                    conn.register(f.table_name, df)
+                    dfs[f.table_name] = df
+                else:
+                    # Register primary table as first sheet AND each sheet as <table_name>_<sheet>
+                    for idx, s_name in enumerate(sheet_names):
+                        s_df = pd.read_excel(xls, sheet_name=s_name)
+                        seen: dict[str, int] = {}
+                        new_cols: list[str] = []
+                        for c_idx, col in enumerate(s_df.columns):
+                            base = _sanitize_identifier(str(col), fallback=f"col_{c_idx}")
+                            if base in seen:
+                                seen[base] += 1
+                                base = f"{base}_{seen[base]}"
+                            else:
+                                seen[base] = 0
+                            new_cols.append(base)
+                        s_df.columns = new_cols
+                        if idx == 0:
+                            conn.register(f.table_name, s_df)
+                            dfs[f.table_name] = s_df
+                        sheet_tbl = f"{f.table_name}_{_sanitize_identifier(s_name, fallback=f'sheet_{idx+1}')}"[:60]
+                        conn.register(sheet_tbl, s_df)
+                        dfs[sheet_tbl] = s_df
+            else:
+                df = load_dataframe_from_bytes(raw, ext)
+                conn.register(f.table_name, df)
+                dfs[f.table_name] = df
+        return conn, dfs

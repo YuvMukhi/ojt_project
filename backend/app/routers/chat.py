@@ -26,15 +26,19 @@ def chat_query(
     storage: StorageService = Depends(get_storage),
 ) -> ChatQueryResponse:
     conv: Conversation | None = None
+    prior_messages = []
     if body.conversation_id:
         conv = db.scalar(
-            select(Conversation).where(
+            select(Conversation)
+            .options(selectinload(Conversation.messages))
+            .where(
                 Conversation.id == body.conversation_id,
                 Conversation.user_id == user.user_id,
             )
         )
         if conv is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
+        prior_messages = list(conv.messages)
     else:
         conv = Conversation(
             user_id=user.user_id,
@@ -57,6 +61,7 @@ def chat_query(
         profile=user.access_profile,
         question=body.question,
         file_ids=body.file_ids,
+        conversation_messages=prior_messages,
     )
 
     result_payload = None
@@ -95,6 +100,8 @@ def chat_query(
         chart_spec=outcome.chart_spec,
         block_reason=outcome.block_reason,
         source=outcome.source,  # type: ignore[arg-type]
+        context_mode=outcome.context_mode,  # type: ignore[arg-type]
+        join_summary=outcome.join_summary or [],
         latency_ms=outcome.latency_ms,
     )
 

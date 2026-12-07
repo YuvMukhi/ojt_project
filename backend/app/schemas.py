@@ -65,6 +65,8 @@ class ChatQueryResponse(BaseModel):
     chart_spec: ChartSpec | None = None
     block_reason: str | None = None
     source: Literal["business", "files"] = "business"
+    context_mode: Literal["INDEPENDENT", "RELATED"] = "INDEPENDENT"
+    join_summary: list[str] = Field(default_factory=list)
     latency_ms: int = 0
 
 

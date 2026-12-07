@@ -48,6 +48,8 @@ export interface ChatQueryResponse {
   chart_spec?: ChartSpec | null;
   block_reason?: string | null;
   source: "business" | "files";
+  context_mode?: "INDEPENDENT" | "RELATED";
+  join_summary?: string[];
   latency_ms: number;
 }
 

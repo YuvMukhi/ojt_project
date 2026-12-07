@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Code2,
   Database,
+  Download,
   FileSpreadsheet,
   MessageSquarePlus,
   Send,
@@ -54,6 +55,24 @@ function SqlCollapsible({ sql }: { sql: string }) {
   );
 }
 
+function downloadCsv(columns: string[], rows: Record<string, unknown>[]) {
+  const esc = (v: unknown) => {
+    const s = v === null || v === undefined ? "" : String(v);
+    return /[",\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+  };
+  const lines = [
+    columns.map(esc).join(","),
+    ...rows.map((r) => columns.map((c) => esc(r[c])).join(",")),
+  ];
+  const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `insightforge-result-${Date.now()}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 function ResultTable({
   columns,
   rows,
@@ -63,34 +82,42 @@ function ResultTable({
 }) {
   if (!columns.length || !rows.length) return null;
   return (
-    <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
-      <table className="w-full text-left text-xs">
-        <thead className="border-b border-[var(--border)] bg-[var(--surface-muted)]/80 text-[var(--text-muted)]">
-          <tr>
-            {columns.map((c) => (
-              <th key={c} className="whitespace-nowrap px-3 py-2 font-semibold">
-                {c}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-[var(--border)]">
-          {rows.slice(0, 50).map((row, idx) => (
-            <tr key={idx} className="hover:bg-[var(--surface-muted)]/40">
+    <div className="space-y-2">
+      <div className="flex justify-end">
+        <Button variant="outline" size="sm" onClick={() => downloadCsv(columns, rows)}>
+          <Download className="h-3.5 w-3.5" />
+          Export CSV
+        </Button>
+      </div>
+      <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
+        <table className="w-full text-left text-xs">
+          <thead className="border-b border-[var(--border)] bg-[var(--surface-muted)]/80 text-[var(--text-muted)]">
+            <tr>
               {columns.map((c) => (
-                <td key={c} className="whitespace-nowrap px-3 py-2">
-                  {row[c] === null || row[c] === undefined ? "—" : String(row[c])}
-                </td>
+                <th key={c} className="whitespace-nowrap px-3 py-2 font-semibold">
+                  {c}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-      {rows.length > 50 && (
-        <div className="border-t border-[var(--border)] px-3 py-1.5 text-[11px] text-[var(--text-muted)]">
-          Showing first 50 of {rows.length} rows
-        </div>
-      )}
+          </thead>
+          <tbody className="divide-y divide-[var(--border)]">
+            {rows.slice(0, 50).map((row, idx) => (
+              <tr key={idx} className="hover:bg-[var(--surface-muted)]/40">
+                {columns.map((c) => (
+                  <td key={c} className="whitespace-nowrap px-3 py-2">
+                    {row[c] === null || row[c] === undefined ? "—" : String(row[c])}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {rows.length > 50 && (
+          <div className="border-t border-[var(--border)] px-3 py-1.5 text-[11px] text-[var(--text-muted)]">
+            Showing first 50 of {rows.length} rows (use Export CSV for full result)
+          </div>
+        )}
+      </div>
     </div>
   );
 }

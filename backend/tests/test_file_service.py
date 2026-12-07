@@ -60,7 +60,7 @@ def test_xlsx_upload_and_duckdb_join_planner(db_session: Session, storage_servic
     df2.to_excel(buf, index=False, engine="openpyxl")
     f2 = svc.upload_file(user_id="u-join", filename="customers.xlsx", content=buf.getvalue())
 
-    conn = svc.build_duckdb_connection([f1, f2])
+    conn, _ = svc.build_duckdb_connection([f1, f2])
     try:
         joins, _ = plan_and_validate_joins(conn, [f1, f2], "Total amount by customer tier", llm=None)
         assert len(joins) == 1

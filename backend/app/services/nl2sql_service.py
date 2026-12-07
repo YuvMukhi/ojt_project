@@ -1,9 +1,17 @@
-"""End-to-end NL2SQL orchestration for both business data (Postgres RO) and uploaded files (DuckDB)."""
+"""End-to-end NL2SQL orchestration for both business data (Postgres RO) and uploaded files (DuckDB).
+
+Enhanced with dsa-aiml-text-to-insight chat-with-data intelligence:
+  - Dual-layer INDEPENDENT vs RELATED conversation context chaining
+  - Structured entity & intent extraction
+  - Instant deterministic summary & schema metadata answers (0 LLM tokens)
+  - Relationship-graph + normalized overlap pre-LLM join validation
+  - Safe duplicate-column deduplication
+"""
 
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
@@ -18,6 +26,13 @@ from app.config import get_settings
 from app.db.models import UploadedFile, UserAccess
 from app.schemas import ChartSpec
 from app.services.audit_service import AuditService
+from app.services.chat_intelligence import (
+    build_active_history_text,
+    deduplicate_columns,
+    extract_query_entities,
+    handle_file_metadata_query,
+    validate_dataframe_pair_join,
+)
 from app.services.file_service import FileService
 from app.services.llm_client import LLMClient
 from app.services.policy_service import EffectivePolicy, PolicyService
@@ -44,6 +59,8 @@ class QueryOutcome:
     chart_spec: ChartSpec | None = None
     block_reason: str | None = None
     source: str = "business"
+    context_mode: str = "INDEPENDENT"
+    join_summary: list[str] = field(default_factory=list)
     latency_ms: int = 0
     tokens_used: int = 0
     audit_id: str | None = None
@@ -73,9 +90,15 @@ class NL2SQLService:
         profile: UserAccess,
         question: str,
         file_ids: list[str] | None = None,
+        conversation_messages: list[Any] | None = None,
     ) -> QueryOutcome:
         start = time.perf_counter()
         policy = self.policy_service.get_effective_policy(profile)
+
+        context_mode, history_text = build_active_history_text(
+            conversation_messages or [], question
+        )
+        extracted_entities = extract_query_entities(question)
 
         attached_files: list[UploadedFile] = []
         if file_ids:
@@ -89,6 +112,9 @@ class NL2SQLService:
                 question=question,
                 files=decision.selected_files,
                 start=start,
+                context_mode=context_mode,
+                history_text=history_text,
+                extracted_entities=extracted_entities,
             )
 
         return self._run_business_query(
@@ -96,6 +122,9 @@ class NL2SQLService:
             policy=policy,
             question=question,
             start=start,
+            context_mode=context_mode,
+            history_text=history_text,
+            extracted_entities=extracted_entities,
         )
 
     def _run_business_query(
@@ -105,6 +134,9 @@ class NL2SQLService:
         policy: EffectivePolicy,
         question: str,
         start: float,
+        context_mode: str = "INDEPENDENT",
+        history_text: str = "",
+        extracted_entities: dict[str, Any] | None = None,
     ) -> QueryOutcome:
         if not policy.has_business_access:
             reason = (
@@ -126,6 +158,7 @@ class NL2SQLService:
                 answer=reason,
                 block_reason=reason,
                 source="business",
+                context_mode=context_mode,
                 latency_ms=latency_ms,
                 audit_id=audit.id,
             )
@@ -145,6 +178,8 @@ class NL2SQLService:
                 schema_text=schema_bundle["schema_text"],
                 metrics_text=schema_bundle["metrics_text"],
                 dialect=dialect,
+                conversation_context=history_text or None,
+                extracted_entities=extracted_entities,
             )
             total_tokens += gen.tokens_used
             generated_sql = gen.sql
@@ -165,6 +200,7 @@ class NL2SQLService:
                 status="error",
                 answer=err,
                 source="business",
+                context_mode=context_mode,
                 latency_ms=latency_ms,
                 tokens_used=total_tokens,
                 audit_id=audit.id,
@@ -187,12 +223,12 @@ class NL2SQLService:
                 answer=reason,
                 block_reason=reason,
                 source="business",
+                context_mode=context_mode,
                 latency_ms=latency_ms,
                 tokens_used=total_tokens,
                 audit_id=audit.id,
             )
 
-        # Validate + execute with up to 2 repair attempts on DB execution error
         columns: list[str] = []
         rows: list[dict[str, Any]] = []
         last_error: str | None = None
@@ -225,6 +261,7 @@ class NL2SQLService:
                     sql=generated_sql,
                     block_reason=reason,
                     source="business",
+                    context_mode=context_mode,
                     latency_ms=latency_ms,
                     tokens_used=total_tokens,
                     audit_id=audit.id,
@@ -232,7 +269,7 @@ class NL2SQLService:
 
             try:
                 result = self.ro_db.execute(text(validated_sql))
-                columns = list(result.keys())
+                columns = deduplicate_columns(list(result.keys()))
                 rows = [
                     {k: _serialize_value(v) for k, v in zip(columns, raw_row)}
                     for raw_row in result.fetchall()
@@ -278,6 +315,7 @@ class NL2SQLService:
                 answer=f"Query execution failed after repair attempts: {last_error}",
                 sql=validated_sql,
                 source="business",
+                context_mode=context_mode,
                 latency_ms=latency_ms,
                 tokens_used=total_tokens,
                 audit_id=audit.id,
@@ -314,6 +352,7 @@ class NL2SQLService:
             row_count=len(rows),
             chart_spec=chart_spec,
             source="business",
+            context_mode=context_mode,
             latency_ms=latency_ms,
             tokens_used=total_tokens,
             audit_id=audit.id,
@@ -326,46 +365,91 @@ class NL2SQLService:
         question: str,
         files: list[UploadedFile],
         start: float,
+        context_mode: str = "INDEPENDENT",
+        history_text: str = "",
+        extracted_entities: dict[str, Any] | None = None,
     ) -> QueryOutcome:
-        conn = self.file_service.build_duckdb_connection(files)
+        # 1. Instant deterministic summary/schema metadata shortcut (0 LLM tokens)
+        meta_shortcut = handle_file_metadata_query(question, files)
+        if meta_shortcut is not None:
+            latency_ms = int((time.perf_counter() - start) * 1000)
+            audit = self.audit_service.log_query(
+                user_id=profile.user_id,
+                question=question,
+                status="ok",
+                row_count=len(meta_shortcut["rows"]),
+                latency_ms=latency_ms,
+                tokens_used=0,
+                source="files",
+            )
+            return QueryOutcome(
+                status="ok",
+                answer=meta_shortcut["answer"],
+                columns=meta_shortcut["columns"],
+                rows=meta_shortcut["rows"],
+                row_count=len(meta_shortcut["rows"]),
+                source="files",
+                context_mode=context_mode,
+                latency_ms=latency_ms,
+                audit_id=audit.id,
+            )
+
+        conn, dfs = self.file_service.build_duckdb_connection(files)
         total_tokens = 0
+        join_summary: list[str] = []
         try:
-            # Build temporary EffectivePolicy scoped strictly to this user's uploaded tables
+            # Build temporary EffectivePolicy scoped strictly to this user's uploaded tables (including multi-sheet tables)
+            allowed_tables = {t.lower() for t in dfs.keys()}
+            allowed_columns = {
+                t.lower(): {str(c).lower() for c in df.columns}
+                for t, df in dfs.items()
+            }
             file_policy = EffectivePolicy(
                 user_id=profile.user_id,
                 role=profile.role,
                 level=profile.level,
                 department=profile.department,
                 region=profile.region,
-                allowed_tables={f.table_name.lower() for f in files},
-                allowed_columns={
-                    f.table_name.lower(): {c["name"].lower() for c in f.profile_json.get("columns", [])}
-                    for f in files
-                },
+                allowed_tables=allowed_tables,
+                allowed_columns=allowed_columns,
                 max_rows=self.settings.sql_max_rows,
             )
 
-            join_hints = None
-            if len(files) >= 2:
-                joins, join_tokens = plan_and_validate_joins(conn, files, question, self.llm)
-                total_tokens += join_tokens
-                if joins:
-                    join_hints = "\n".join(
-                        f"- {j.left_table}.{j.left_column} = {j.right_table}.{j.right_column} "
-                        f"(verified {j.overlap_count} matching rows)"
-                        for j in joins
-                    )
+            # 2. Pre-LLM relationship graph + normalized overlap join validation
+            join_hint_lines: list[str] = []
+            table_names = list(dfs.keys())
+            if len(table_names) >= 2:
+                for i in range(len(table_names)):
+                    for j in range(i + 1, len(table_names)):
+                        candidates = validate_dataframe_pair_join(
+                            table_names[i], dfs[table_names[i]], table_names[j], dfs[table_names[j]]
+                        )
+                        if candidates:
+                            best = candidates[0]
+                            line = (
+                                f"{best.left_table}.{best.left_column} = {best.right_table}.{best.right_column} "
+                                f"(family={best.family}, {best.overlap_count} matching values)"
+                            )
+                            join_hint_lines.append(f"- {line}")
+                            join_summary.append(line)
+
+                if not join_hint_lines:
+                    joins, join_tokens = plan_and_validate_joins(conn, files, question, self.llm)
+                    total_tokens += join_tokens
+                    for jn in joins:
+                        line = (
+                            f"{jn.left_table}.{jn.left_column} = {jn.right_table}.{jn.right_column} "
+                            f"({jn.overlap_count} matching rows)"
+                        )
+                        join_hint_lines.append(f"- {line}")
+                        join_summary.append(line)
+
+            join_hints = "\n".join(join_hint_lines) if join_hint_lines else None
 
             schema_lines = []
-            for f in files:
-                cols = [
-                    f"  - {c['name']} ({c['dtype']}, nulls={c.get('null_count', 0)})"
-                    for c in f.profile_json.get("columns", [])
-                ]
-                schema_lines.append(
-                    f"Table {f.table_name} (uploaded file '{f.original_name}', {f.profile_json.get('row_count', 0)} rows):\n"
-                    + "\n".join(cols)
-                )
+            for t_name, df in dfs.items():
+                cols = [f"  - {c} ({df[c].dtype}, nulls={int(df[c].isna().sum())})" for c in df.columns]
+                schema_lines.append(f"Table {t_name} ({len(df)} rows):\n" + "\n".join(cols))
             schema_text = "\n\n".join(schema_lines)
 
             gen = generate_sql(
@@ -375,6 +459,8 @@ class NL2SQLService:
                 metrics_text="None (ad-hoc uploaded files)",
                 dialect="duckdb",
                 join_hints=join_hints,
+                conversation_context=history_text or None,
+                extracted_entities=extracted_entities,
             )
             total_tokens += gen.tokens_used
             generated_sql = gen.sql
@@ -397,6 +483,8 @@ class NL2SQLService:
                     answer=reason,
                     block_reason=reason,
                     source="files",
+                    context_mode=context_mode,
+                    join_summary=join_summary,
                     latency_ms=latency_ms,
                     tokens_used=total_tokens,
                     audit_id=audit.id,
@@ -435,6 +523,8 @@ class NL2SQLService:
                         sql=generated_sql,
                         block_reason=reason,
                         source="files",
+                        context_mode=context_mode,
+                        join_summary=join_summary,
                         latency_ms=latency_ms,
                         tokens_used=total_tokens,
                         audit_id=audit.id,
@@ -442,7 +532,7 @@ class NL2SQLService:
 
                 try:
                     cursor = conn.execute(validated_sql)
-                    columns = [desc[0] for desc in cursor.description]
+                    columns = deduplicate_columns([desc[0] for desc in cursor.description])
                     rows = [
                         {k: _serialize_value(v) for k, v in zip(columns, raw_row)}
                         for raw_row in cursor.fetchall()
@@ -487,6 +577,8 @@ class NL2SQLService:
                     answer=f"DuckDB query failed: {last_error}",
                     sql=validated_sql,
                     source="files",
+                    context_mode=context_mode,
+                    join_summary=join_summary,
                     latency_ms=latency_ms,
                     tokens_used=total_tokens,
                     audit_id=audit.id,
@@ -523,6 +615,8 @@ class NL2SQLService:
                 row_count=len(rows),
                 chart_spec=chart_spec,
                 source="files",
+                context_mode=context_mode,
+                join_summary=join_summary,
                 latency_ms=latency_ms,
                 tokens_used=total_tokens,
                 audit_id=audit.id,
