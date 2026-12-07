@@ -1,4 +1,4 @@
-name: InsightForge CI
+name: Workspace CI
 
 on:
   push:
@@ -17,14 +17,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install backend dependencies
-        run: pip install -e ".[dev]"
-      - name: Lint with ruff
-        run: ruff check app scripts tests
-      - name: Run pytest suite
-        run: pytest -v
-      - name: Run 45-question governance & NL2SQL evaluation
-        run: python scripts/run_eval.py
+      - run: pip install -e ".[dev]"
+      - run: ruff check app tests
+      - run: pytest -v
 
   frontend:
     runs-on: ubuntu-latest
@@ -36,9 +31,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Install frontend dependencies
-        run: npm install
-      - name: TypeScript typecheck
-        run: npm run typecheck
-      - name: Build Next.js app
-        run: npm run build
+      - run: npm install --legacy-peer-deps
+      - run: npm run typecheck
+      - run: npm run build

@@ -2,34 +2,31 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
-from app.routers import admin, chat, files, health, me, reports, templates
+from app.routers import data, studio
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
         title=settings.app_name,
-        version="0.1.0",
-        description="InsightForge — Governed AI Analyst & Branded Report Generator API",
+        version="2.0.0",
+        description="Unified Data Analysis (Chat with Data) + Office Document Automation Studio (PPTX & DOCX)",
     )
 
-    # Strict CORS limited to configured frontend origin(s)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-Demo-User"],
+        allow_methods=["*"],
+        allow_headers=["*"],
     )
 
-    app.include_router(health.router)
-    app.include_router(me.router)
-    app.include_router(chat.router)
-    app.include_router(files.router)
-    app.include_router(templates.router)
-    app.include_router(reports.router)
-    app.include_router(admin.router)
+    @app.get("/health")
+    def health():
+        return {"status": "ok", "service": settings.app_name}
 
+    app.include_router(data.router)
+    app.include_router(studio.router)
     return app
 
 
