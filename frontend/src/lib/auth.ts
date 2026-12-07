@@ -1,13 +1,17 @@
 import { betterAuth } from "better-auth";
 import { jwt } from "better-auth/plugins";
+import Database from "better-sqlite3";
 import nodemailer from "nodemailer";
 import { Pool } from "pg";
 
-const pool = new Pool({
-  connectionString:
-    process.env.AUTH_DATABASE_URL ||
-    "postgresql://insightforge:insightforge_dev_password@localhost:5432/insightforge?options=-c%20search_path%3Dauth",
-});
+function createAuthDatabase() {
+  const url = (process.env.AUTH_DATABASE_URL || "").trim();
+  if (url.startsWith("postgres://") || url.startsWith("postgresql://")) {
+    return new Pool({ connectionString: url });
+  }
+  const sqlitePath = process.env.AUTH_SQLITE_PATH || "./auth.sqlite";
+  return new Database(sqlitePath);
+}
 
 async function sendEmail(to: string, subject: string, html: string, text: string) {
   if (process.env.SMTP_HOST) {
@@ -38,7 +42,7 @@ const allowedDomains = (process.env.ALLOWED_EMAIL_DOMAINS || "")
   .filter(Boolean);
 
 export const auth = betterAuth({
-  database: pool,
+  database: createAuthDatabase(),
   secret: process.env.BETTER_AUTH_SECRET || "dev-secret-change-me-at-least-32-characters-long",
   baseURL: process.env.BETTER_AUTH_URL || "http://localhost:3000",
   emailAndPassword: {

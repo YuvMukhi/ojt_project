@@ -33,6 +33,14 @@ class Settings(BaseSettings):
     cors_origins: str = Field(default="http://localhost:3000")
     allowed_email_domains: str = Field(default="")
 
+    # LLM Provider: "auto" (prefers Groq if GROQ_API_KEY set, else Gemini), "groq", or "gemini"
+    llm_provider: str = Field(default="auto")
+
+    # Groq API (Free Tier — OpenAI-compatible)
+    groq_api_key: str = Field(default="")
+    groq_model: str = Field(default="openai/gpt-oss-120b")
+    groq_lite_model: str = Field(default="openai/gpt-oss-20b")
+
     # Gemini API (Free Tier)
     gemini_api_key: str = Field(default="")
     gemini_model: str = Field(default="gemini-2.5-flash")
