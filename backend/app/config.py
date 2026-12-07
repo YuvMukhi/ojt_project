@@ -14,6 +14,7 @@ class Settings(BaseSettings):
 
     app_name: str = "InsightForge API"
     app_env: str = "development"
+    auth_disabled: bool = True
 
     # Database URLs
     database_url: str = Field(

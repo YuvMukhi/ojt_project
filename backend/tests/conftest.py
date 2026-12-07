@@ -105,7 +105,11 @@ def client(
     db_session: Session,
     rsa_verifier: LocalRSAJWKSVerifier,
     storage_service: LocalStorageService,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> TestClient:
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "auth_disabled", False)
     chat_rate_limiter.reset()
     report_rate_limiter.reset()
     app = create_app()

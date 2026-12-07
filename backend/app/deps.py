@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWKClient
 from sqlalchemy.orm import Session
@@ -95,9 +95,36 @@ def get_jwt_verifier() -> JWKSVerifier:
 
 def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    x_demo_user: str | None = Header(default=None, alias="X-Demo-User"),
     db: Session = Depends(get_db),
     verifier: JWKSVerifier = Depends(get_jwt_verifier),
 ) -> AuthenticatedUser:
+    settings = get_settings()
+
+    if settings.auth_disabled and credentials is None:
+        user_id = (x_demo_user or "demo-admin").strip() or "demo-admin"
+        profile = db.get(UserAccess, user_id)
+        if profile is None:
+            profile = UserAccess(
+                user_id=user_id,
+                email=f"{user_id}@insightforge.local",
+                name="InsightForge Admin",
+                role="admin",
+                level=1,
+                department="all",
+                updated_by="open_access",
+            )
+            db.add(profile)
+            db.commit()
+            db.refresh(profile)
+        return AuthenticatedUser(
+            user_id=profile.user_id,
+            email=profile.email,
+            name=profile.name or "InsightForge Admin",
+            email_verified=True,
+            access_profile=profile,
+        )
+
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

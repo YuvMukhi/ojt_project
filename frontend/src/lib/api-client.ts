@@ -1,6 +1,5 @@
 "use client";
 
-import { authClient } from "@/lib/auth-client";
 import type {
   AccessProfile,
   ChatQueryRequest,
@@ -18,32 +17,20 @@ import type {
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
-// In-memory short-lived token cache ONLY (never persisted to localStorage)
-let cachedJwt: { token: string; expiresAt: number } | null = null;
+// Open-access active persona (defaults to full-access Admin; switchable in sidebar for governance demos)
+let activeDemoUser = "demo-admin";
 
-async function getBearerToken(): Promise<string> {
-  const now = Date.now();
-  if (cachedJwt && cachedJwt.expiresAt > now + 15_000) {
-    return cachedJwt.token;
-  }
-  const { data, error } = await authClient.token();
-  if (error || !data?.token) {
-    cachedJwt = null;
-    throw new Error(error?.message || "Authentication session expired. Please sign in again.");
-  }
-  // Cache in memory for up to 5 minutes
-  cachedJwt = { token: data.token, expiresAt: now + 5 * 60 * 1000 };
-  return data.token;
+export function getActivePersona(): string {
+  return activeDemoUser;
 }
 
-export function clearInMemoryToken() {
-  cachedJwt = null;
+export function setActivePersona(userId: string) {
+  activeDemoUser = userId;
 }
 
 async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = await getBearerToken();
   const headers = new Headers(init.headers);
-  headers.set("Authorization", `Bearer ${token}`);
+  headers.set("X-Demo-User", activeDemoUser);
   if (!(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
@@ -51,7 +38,6 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers,
-    credentials: "include",
   });
 
   if (res.status === 204) {
@@ -69,7 +55,7 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
-  // Auth / Me
+  // Profile
   getMe: () => apiFetch<MeResponse>("/api/me"),
 
   // Chat
@@ -105,9 +91,8 @@ export const api = {
     apiFetch<ReportJobOut>("/api/reports", { method: "POST", body: JSON.stringify(body) }),
   getReport: (id: string) => apiFetch<ReportJobOut>(`/api/reports/${id}`),
   downloadReportBlob: async (id: string): Promise<Blob> => {
-    const token = await getBearerToken();
     const res = await fetch(`${API_BASE}/api/reports/${id}/download`, {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { "X-Demo-User": activeDemoUser },
     });
     if (!res.ok) throw new Error("Failed to download report");
     return res.blob();
