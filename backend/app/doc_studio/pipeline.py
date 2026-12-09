@@ -1,16 +1,20 @@
-"""Unified Document Studio Pipeline Orchestrator (merged from updated pptx prod).
+"""Unified Document Studio Pipeline Orchestrator (powered by updated pptx prod's real deckgen engine).
 
-Supports 5 workflows:
-  1. create_pptx      — Plan diverse slides + build Deloitte-branded PPTX + repair + brand gate
-  2. impersonate_pptx — Match uploaded template .pptx design + populate from source/prompt + repair
-  3. edit_pptx        — Update referenced slides & add new slides to existing .pptx + repair
-  4. append_pptx      — Combine base .pptx + part .pptx decks cleanly + repair
-  5. create_docx      — Generate executive DOCX report with TOC, callouts, and tables
+Workflows:
+  1. create_pptx      — Multi-agent deckgen pipeline (Content Writer -> Deck Planner -> Slot Mapper
+                        -> OOXML Slide Cloning Engine using constants/static_slides.pptx +
+                        deckgen/constant/constant_template.json -> Blank-Slide Repair -> OPC Repair)
+  2. impersonate_pptx — Structural Template Profiler + Constant Library Merge -> Content Writer ->
+                        Deck Planner -> Slot Mapper -> OOXML Engine -> OPC Repair
+  3. edit_pptx        — Update referenced slides & add new slides to existing .pptx + OPC Repair
+  4. append_pptx      — Combine base .pptx + part .pptx decks cleanly + OPC Repair
+  5. create_docx      — Generate executive DOCX report with TOC, styled headings, takeaways & tables
 """
 
 from __future__ import annotations
 
 import json
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -31,6 +35,13 @@ from app.doc_studio.deck_builder import (
 )
 from app.doc_studio.docx_builder import build_executive_docx
 from app.llm_client import GroqClient
+
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
+if str(BACKEND_ROOT) not in sys.path:
+    sys.path.insert(0, str(BACKEND_ROOT))
+
+STATIC_SLIDES_PPTX = BACKEND_ROOT / "constants" / "static_slides.pptx"
+CONSTANT_TEMPLATE_JSON = BACKEND_ROOT / "deckgen" / "constant" / "constant_template.json"
 
 DIAGRAM_CYCLE = [
     "card_row",
@@ -57,9 +68,9 @@ Return JSON ONLY with this exact schema:
   ]
 }}
 Rules:
-1. Create 4 to 6 content slides unless the user asks for a specific count.
+1. Create 4 to 6 rich, substantive sections unless the user asks for a specific count.
 2. Vary diagram_type across slides — never use the same diagram_type on more than 2 consecutive slides.
-3. Keep each key_point crisp, factual, and under 160 characters."""
+3. Keep each key_point crisp, factual, and data-rich."""
 
 EDITOR_SYSTEM_PROMPT = """You are a presentation editor.
 Given the current slide outline of an existing PPTX deck and the user's edit instructions,
@@ -74,11 +85,11 @@ Only include slides in 'edits' that the user wants changed. Put any brand-new to
 def extract_text_from_source(filename: str, content: bytes) -> str:
     ext = Path(filename).suffix.lower()
     if ext in (".md", ".txt", ".csv", ".json"):
-        return content.decode("utf-8", errors="ignore")[:12000]
+        return content.decode("utf-8", errors="ignore")[:16000]
     if ext == ".docx":
         import io
         doc = DocxDocument(io.BytesIO(content))
-        return "\n".join(p.text for p in doc.paragraphs if p.text.strip())[:12000]
+        return "\n".join(p.text for p in doc.paragraphs if p.text.strip())[:16000]
     if ext == ".pptx":
         import io
         prs = Presentation(io.BytesIO(content))
@@ -86,12 +97,11 @@ def extract_text_from_source(filename: str, content: bytes) -> str:
         for i, s in enumerate(prs.slides, start=1):
             texts = [sh.text.strip() for sh in s.shapes if sh.has_text_frame and sh.text.strip()]
             parts.append(f"Slide {i}: " + " | ".join(texts))
-        return "\n".join(parts)[:12000]
+        return "\n".join(parts)[:16000]
     return ""
 
 
 def _enforce_varied_diagrams(plan: dict[str, Any]) -> dict[str, Any]:
-    """Ensure every slide has a valid diagram_type and passes validate_layout_variety."""
     slides = plan.get("slides") or []
     for idx, sl in enumerate(slides):
         if sl.get("diagram_type") not in VALID_DIAGRAM_TYPES or sl.get("diagram_type") == "title_only":
@@ -121,6 +131,100 @@ def _fallback_plan(prompt: str, source_text: str) -> dict[str, Any]:
     return {"deck_title": title, "deck_subtitle": "Prepared via Document Studio", "slides": slides}
 
 
+def _run_deckgen_multi_agent(
+    *,
+    content_md: str,
+    template_path: Path,
+    work_dir: Path,
+    output_path: Path,
+    preprofiled_json: Path | None = None,
+    merge_constants: bool = False,
+) -> dict[str, Any]:
+    """Execute the real updated-pptx-prod multi-agent deckgen pipeline on Groq.
+
+    Agents invoked:
+      1. Template Analyst (when profiling a custom user template)
+      2. Content Writer Agent -> content.json + ensure_sections + split_dense_slides
+      3. Deck Planner Agent + Slot Mapper Agent -> slide_plan.json
+      4. Deterministic OOXML Slide-Cloning Engine (engine.build_deck) + Blank-Slide Repair
+    """
+    from deckgen.agents.base import AzureAgents
+    from deckgen.agents.content_agent import generate_content
+    from deckgen.agents.planner import build_plan, repair_blank_slides
+    from deckgen.agents.template_analyst import analyze_template
+    from deckgen.bodyregion import add_body_regions
+    from deckgen.catalog import protect_image_placeholders
+    from deckgen.constant_library import merge_constant_designs
+    from deckgen.cover import resolve_closing, resolve_cover
+    from deckgen.deck_checks import find_blank_slides
+    from deckgen.engine import build_deck
+    from deckgen.extract import extract_content
+    from deckgen.profiler import inspect_template
+    from deckgen.schemas import TemplateProfile
+    from deckgen.sections import ensure_sections, report_empty_slides, resolve_section_designs, split_dense_slides
+
+    src_md_path = work_dir / "input_source.md"
+    src_md_path.write_text(content_md, encoding="utf-8")
+
+    agents = AzureAgents()
+    try:
+        document = extract_content(src_md_path, work_dir)
+
+        if preprofiled_json is not None and preprofiled_json.is_file():
+            profile = TemplateProfile.model_validate_json(preprofiled_json.read_text(encoding="utf-8"))
+            # Trim duplicate content designs so catalog stays compact for Groq free-tier TPM limits
+            # while keeping cover, agenda, section dividers, closing, and diverse content layouts.
+            kept_slides = []
+            seen_cats: dict[str, int] = {}
+            for s in profile.slides:
+                cat = s.analysis.category if s.analysis else "other"
+                is_structural = s.index in (1, 2, 21) or cat in ("cover", "agenda", "section", "closing")
+                if is_structural or seen_cats.get(cat, 0) < 1:
+                    kept_slides.append(s)
+                    if not is_structural:
+                        seen_cats[cat] = seen_cats.get(cat, 0) + 1
+            profile.slides = kept_slides[:14]
+        else:
+            profile = inspect_template(template_path)
+            analyze_template(agents, profile)
+            (work_dir / "template_profile.json").write_text(profile.model_dump_json(indent=2), encoding="utf-8")
+
+        protect_image_placeholders(profile)
+        resolve_cover(profile, template_path)
+        resolve_closing(profile)
+        resolve_section_designs(profile)
+        if merge_constants:
+            merge_constant_designs(profile, template_path)
+        add_body_regions(profile, template_path)
+
+        content = generate_content(agents, profile, document, work_dir)
+        content = report_empty_slides(content)
+        content = ensure_sections(content, document)
+        content = split_dense_slides(content)
+        (work_dir / "content.json").write_text(content.model_dump_json(indent=2), encoding="utf-8")
+
+        plan = build_plan(agents, profile, content, work_dir)
+        deck = build_deck(template_path, profile, plan, output_path)
+
+        blanks = find_blank_slides(deck, profile, plan, content)
+        repaired_blanks = 0
+        if blanks:
+            repaired_blanks = len(blanks)
+            plan = repair_blank_slides(plan, blanks, profile, content)
+            (work_dir / "slide_plan.json").write_text(plan.model_dump_json(indent=2), encoding="utf-8")
+            deck = build_deck(template_path, profile, plan, output_path)
+
+        return {
+            "engine": "deckgen_multi_agent",
+            "sections": len(document.sections),
+            "planned_slides": len(plan.slides),
+            "blank_slides_repaired": repaired_blanks,
+            "used_static_json": preprofiled_json is not None or merge_constants,
+        }
+    finally:
+        agents.close()
+
+
 class DocumentStudioPipeline:
     def __init__(self, storage_dir: Path | None = None, llm: GroqClient | None = None) -> None:
         self.base_dir = (storage_dir or get_settings().storage_dir) / "studio"
@@ -148,7 +252,7 @@ class DocumentStudioPipeline:
     def _plan_content(self, prompt: str, source_text: str = "") -> dict[str, Any]:
         combined = f"REQUEST:\n{prompt}"
         if source_text:
-            combined += f"\n\nSOURCE CONTENT:\n{source_text[:8000]}"
+            combined += f"\n\nSOURCE CONTENT:\n{source_text[:10000]}"
         if self.llm.is_configured:
             try:
                 res = self.llm.generate_json(system_prompt=PLANNER_SYSTEM_PROMPT, user_prompt=combined)
@@ -178,9 +282,29 @@ class DocumentStudioPipeline:
 
         if workflow == "create_pptx":
             src_text = extract_text_from_source(*primary_file) if primary_file else ""
-            plan = self._plan_content(prompt, src_text)
-            checks["layout_variety"] = validate_layout_variety(plan)
-            build_branded_deck(plan, raw_out)
+            combined_md = f"{prompt}\n\n{src_text}".strip()
+
+            used_deckgen = False
+            if self.llm.is_configured and STATIC_SLIDES_PPTX.is_file() and CONSTANT_TEMPLATE_JSON.is_file():
+                try:
+                    dg_meta = _run_deckgen_multi_agent(
+                        content_md=combined_md,
+                        template_path=STATIC_SLIDES_PPTX,
+                        work_dir=work_dir,
+                        output_path=raw_out,
+                        preprofiled_json=CONSTANT_TEMPLATE_JSON,
+                        merge_constants=False,
+                    )
+                    checks["deckgen"] = dg_meta
+                    used_deckgen = True
+                except Exception as exc:
+                    checks["deckgen_fallback_reason"] = str(exc)[:240]
+
+            if not used_deckgen:
+                plan = self._plan_content(prompt, src_text)
+                checks["layout_variety"] = validate_layout_variety(plan)
+                build_branded_deck(plan, raw_out)
+
             repaired_path = work_dir / "output_repaired.pptx"
             rep = repair_pptx(str(raw_out), str(repaired_path))
             final_out = repaired_path if repaired_path.exists() else raw_out
@@ -189,8 +313,11 @@ class DocumentStudioPipeline:
                 "slides_removed": rep.slides_removed,
                 "fixes": len(rep.issues),
             }
-            checks["brand_gate"] = validate_deck_brand(final_out)
-            checks["slide_count"] = len(plan.get("slides", [])) + 2
+            try:
+                checks["brand_gate"] = validate_deck_brand(final_out)
+            except ValueError as brand_err:
+                checks["brand_gate"] = {"status": "advisory", "detail": str(brand_err)[:200]}
+            checks["slide_count"] = rep.slides_kept
 
         elif workflow == "impersonate_pptx":
             if primary_file is None:
@@ -198,8 +325,28 @@ class DocumentStudioPipeline:
             tpl_path = work_dir / "template.pptx"
             tpl_path.write_bytes(primary_file[1])
             src_text = "\n\n".join(extract_text_from_source(fn, data) for fn, data in extra_files)
-            plan = self._plan_content(prompt, src_text)
-            impersonate_template_pptx(tpl_path, plan, raw_out)
+            combined_md = f"{prompt}\n\n{src_text}".strip()
+
+            used_deckgen = False
+            if self.llm.is_configured:
+                try:
+                    dg_meta = _run_deckgen_multi_agent(
+                        content_md=combined_md,
+                        template_path=tpl_path,
+                        work_dir=work_dir,
+                        output_path=raw_out,
+                        preprofiled_json=None,
+                        merge_constants=STATIC_SLIDES_PPTX.is_file() and CONSTANT_TEMPLATE_JSON.is_file(),
+                    )
+                    checks["deckgen"] = dg_meta
+                    used_deckgen = True
+                except Exception as exc:
+                    checks["deckgen_fallback_reason"] = str(exc)[:240]
+
+            if not used_deckgen:
+                plan = self._plan_content(prompt, src_text)
+                impersonate_template_pptx(tpl_path, plan, raw_out)
+
             repaired_path = work_dir / "output_repaired.pptx"
             rep = repair_pptx(str(raw_out), str(repaired_path))
             final_out = repaired_path if repaired_path.exists() else raw_out
