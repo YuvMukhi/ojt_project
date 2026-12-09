@@ -161,7 +161,12 @@ def _run_deckgen_multi_agent(
     from deckgen.extract import extract_content
     from deckgen.profiler import inspect_template
     from deckgen.schemas import TemplateProfile
-    from deckgen.sections import ensure_sections, report_empty_slides, resolve_section_designs, split_dense_slides
+    from deckgen.sections import (
+        ensure_sections,
+        report_empty_slides,
+        resolve_section_designs,
+        split_dense_slides,
+    )
 
     src_md_path = work_dir / "input_source.md"
     src_md_path.write_text(content_md, encoding="utf-8")
