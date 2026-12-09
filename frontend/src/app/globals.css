@@ -1,60 +1,122 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-display), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+  --font-sans: var(--font-body), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-heading), var(--font-body), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-code), ui-monospace, SFMono-Regular, monospace;
+
+  /* Ink + plum: the anchor colour (replaces slate/blue) */
+  --color-ink: #1e1226;
+  --color-plum-950: #1a0d26;
+  --color-plum-900: #2a1540;
+  --color-plum-800: #3b1d57;
+  --color-plum-700: #4f2a72;
+  --color-plum-600: #653790;
+  --color-plum-300: #c9b0e0;
+  --color-plum-200: #ddcdee;
+  --color-plum-100: #ece2f6;
+  --color-plum-50: #f7f2fb;
+
+  /* Marigold: the single loud accent */
+  --color-gold-600: #c98410;
+  --color-gold-500: #f2a93b;
+  --color-gold-400: #f7bd62;
+  --color-gold-200: #fbdfa8;
+  --color-gold-100: #fdf0d3;
+
+  /* Supporting hues */
+  --color-moss-700: #1f6648;
+  --color-moss-600: #2f7d5b;
+  --color-moss-100: #dcefe4;
+  --color-coral-700: #a9361d;
+  --color-coral-600: #d4482b;
+  --color-coral-100: #fadcd3;
+
+  /* Surfaces and text */
+  --color-canvas: #f4f2f5;
+  --color-paper: #ffffff;
+  --color-line: #e3dce8;
+  --color-line-strong: #cdc2d6;
+  --color-soft: #4d4058;
+  --color-muted: #6c5f78;
 }
 
 :root {
-  --canvas: #f7f8fa;
-  --surface: #ffffff;
-  --border-subtle: rgba(15, 23, 42, 0.08);
-  --border-strong: rgba(15, 23, 42, 0.14);
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #64748b;
+  color-scheme: light;
 }
 
 body {
-  background-color: var(--canvas);
-  background-image: radial-gradient(rgba(15, 23, 42, 0.045) 1px, transparent 1px);
-  background-size: 24px 24px;
-  color: var(--text-primary);
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+  font-feature-settings: "ss01", "cv11";
 }
 
 .font-display {
   font-family: var(--font-display);
-  letter-spacing: -0.025em;
+  letter-spacing: -0.02em;
+  font-variation-settings: "wdth" 92;
 }
 
-.card-elevated {
-  background: #ffffff;
-  border: 1px solid var(--border-subtle);
-  box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.04),
-    0 10px 28px -14px rgba(15, 23, 42, 0.08);
+/* The ledger: faint ruled lines behind the empty state, like accounting paper */
+.ledger {
+  background-image:
+    linear-gradient(to bottom, transparent 39px, rgba(79, 42, 114, 0.045) 40px);
+  background-size: 100% 40px;
 }
 
-.card-subtle {
-  background: #ffffff;
-  border: 1px solid var(--border-subtle);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+.card {
+  background: var(--color-paper);
+  border: 1px solid var(--color-line);
+  box-shadow: 0 1px 0 rgba(42, 21, 64, 0.04);
 }
 
-/* Crisp custom scrollbars */
+.card-lift {
+  background: var(--color-paper);
+  border: 1px solid var(--color-line);
+  box-shadow: 0 18px 40px -22px rgba(42, 21, 64, 0.35);
+}
+
+/* Keyboard focus that reads on both light and plum surfaces */
+:where(button, a, input, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-gold-500);
+  outline-offset: 2px;
+}
+
+/* One orchestrated moment: the headline rows on the empty state settle in */
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.settle {
+  animation: settle 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settle {
+    animation: none;
+  }
+  * {
+    scroll-behavior: auto !important;
+  }
+}
+
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.25);
+  background: rgba(79, 42, 114, 0.22);
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.45);
+  background: rgba(79, 42, 114, 0.4);
 }

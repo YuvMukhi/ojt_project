@@ -18,7 +18,17 @@ import {
 
 import type { ChartSpec } from "@/lib/api";
 
-const PALETTE = ["#0284C7", "#059669", "#D97706", "#0D9488", "#EA580C", "#475569"];
+// Plum, marigold, moss, coral, magenta, umber: no blues
+const PALETTE = ["#5b2a86", "#f2a93b", "#2f7d5b", "#d4482b", "#b83280", "#8a6a55"];
+
+const AXIS_TICK = { fontSize: 11, fill: "#6c5f78" };
+const TOOLTIP_STYLE = {
+  borderRadius: "10px",
+  border: "1px solid #e3dce8",
+  boxShadow: "0 12px 28px -12px rgba(42,21,64,0.3)",
+  fontSize: "12px",
+  color: "#1e1226",
+};
 
 export function DataChart({ spec }: { spec: ChartSpec }) {
   if (!spec.data || spec.data.length === 0) return null;
@@ -30,20 +40,18 @@ export function DataChart({ spec }: { spec: ChartSpec }) {
         {spec.y_keys.map((k, idx) => (
           <div
             key={k}
-            className={`rounded-xl border p-5 ${
-              idx % 2 === 0
-                ? "border-sky-200/80 bg-gradient-to-br from-sky-50/90 to-white"
-                : "border-emerald-200/80 bg-gradient-to-br from-emerald-50/90 to-white"
+            className={`rounded-xl p-5 ${
+              idx % 2 === 0 ? "bg-plum-900 text-white" : "bg-gold-100 text-ink"
             }`}
           >
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              {k.replaceAll("_", " ")}
-            </div>
             <div
-              className={`mt-1.5 font-display text-3xl font-bold tabular-nums ${
-                idx % 2 === 0 ? "text-sky-700" : "text-emerald-700"
+              className={`text-sm font-medium capitalize ${
+                idx % 2 === 0 ? "text-plum-200" : "text-gold-600"
               }`}
             >
+              {k.replaceAll("_", " ")}
+            </div>
+            <div className="mt-1.5 font-display text-4xl font-bold tabular-nums">
               {String(row[k] ?? "—")}
             </div>
           </div>
@@ -53,37 +61,26 @@ export function DataChart({ spec }: { spec: ChartSpec }) {
   }
 
   return (
-    <div className="rounded-xl border border-slate-200/80 bg-slate-50/40 p-5">
-      <div className="mb-4 flex items-center justify-between">
-        <span className="text-xs font-semibold text-slate-700">{spec.title}</span>
-        <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 ring-1 ring-slate-200">
+    <figure className="rounded-xl border border-line bg-paper p-5">
+      <figcaption className="mb-4 flex items-center justify-between gap-3">
+        <span className="font-display text-sm font-semibold text-ink">{spec.title}</span>
+        <span className="rounded-md bg-plum-50 px-2 py-0.5 text-xs font-medium capitalize text-plum-700">
           {spec.type} chart
         </span>
-      </div>
+      </figcaption>
       <div className="h-72 w-full">
         <ResponsiveContainer width="100%" height="100%">
           {spec.type === "line" ? (
             <LineChart data={spec.data}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+              <CartesianGrid strokeDasharray="2 4" stroke="#e3dce8" vertical={false} />
               <XAxis
                 dataKey={spec.x_key || undefined}
-                tick={{ fontSize: 11, fill: "#64748B" }}
-                axisLine={{ stroke: "#CBD5E1" }}
+                tick={AXIS_TICK}
+                axisLine={{ stroke: "#cdc2d6" }}
                 tickLine={false}
               />
-              <YAxis
-                tick={{ fontSize: 11, fill: "#64748B" }}
-                axisLine={false}
-                tickLine={false}
-              />
-              <Tooltip
-                contentStyle={{
-                  borderRadius: "10px",
-                  border: "1px solid #E2E8F0",
-                  boxShadow: "0 8px 24px -8px rgba(15,23,42,0.12)",
-                  fontSize: "12px",
-                }}
-              />
+              <YAxis tick={AXIS_TICK} axisLine={false} tickLine={false} />
+              <Tooltip contentStyle={TOOLTIP_STYLE} />
               <Legend wrapperStyle={{ fontSize: "12px" }} />
               {spec.y_keys.map((yk, i) => (
                 <Line
@@ -108,51 +105,34 @@ export function DataChart({ spec }: { spec: ChartSpec }) {
                 innerRadius={48}
                 outerRadius={92}
                 paddingAngle={2}
+                stroke="#fff"
                 label
               >
                 {spec.data.map((_, i) => (
                   <Cell key={i} fill={PALETTE[i % PALETTE.length]} />
                 ))}
               </Pie>
-              <Tooltip
-                contentStyle={{
-                  borderRadius: "10px",
-                  border: "1px solid #E2E8F0",
-                  fontSize: "12px",
-                }}
-              />
+              <Tooltip contentStyle={TOOLTIP_STYLE} />
               <Legend wrapperStyle={{ fontSize: "12px" }} />
             </PieChart>
           ) : (
             <BarChart data={spec.data}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+              <CartesianGrid strokeDasharray="2 4" stroke="#e3dce8" vertical={false} />
               <XAxis
                 dataKey={spec.x_key || undefined}
-                tick={{ fontSize: 11, fill: "#64748B" }}
-                axisLine={{ stroke: "#CBD5E1" }}
+                tick={AXIS_TICK}
+                axisLine={{ stroke: "#cdc2d6" }}
                 tickLine={false}
               />
-              <YAxis
-                tick={{ fontSize: 11, fill: "#64748B" }}
-                axisLine={false}
-                tickLine={false}
-              />
-              <Tooltip
-                cursor={{ fill: "rgba(2, 132, 199, 0.06)" }}
-                contentStyle={{
-                  borderRadius: "10px",
-                  border: "1px solid #E2E8F0",
-                  boxShadow: "0 8px 24px -8px rgba(15,23,42,0.12)",
-                  fontSize: "12px",
-                }}
-              />
+              <YAxis tick={AXIS_TICK} axisLine={false} tickLine={false} />
+              <Tooltip cursor={{ fill: "rgba(91, 42, 134, 0.06)" }} contentStyle={TOOLTIP_STYLE} />
               <Legend wrapperStyle={{ fontSize: "12px" }} />
               {spec.y_keys.map((yk, i) => (
                 <Bar
                   key={yk}
                   dataKey={yk}
                   fill={PALETTE[i % PALETTE.length]}
-                  radius={[6, 6, 0, 0]}
+                  radius={[5, 5, 0, 0]}
                   maxBarSize={48}
                 />
               ))}
@@ -160,6 +140,6 @@ export function DataChart({ spec }: { spec: ChartSpec }) {
           )}
         </ResponsiveContainer>
       </div>
-    </div>
+    </figure>
   );
 }

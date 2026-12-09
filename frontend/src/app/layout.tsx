@@ -1,16 +1,16 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { Bricolage_Grotesque, DM_Mono, Instrument_Sans } from "next/font/google";
 import { Toaster } from "sonner";
 
 import "./globals.css";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
-const jakarta = Plus_Jakarta_Sans({
+const body = Instrument_Sans({ subsets: ["latin"], variable: "--font-body" });
+const heading = Bricolage_Grotesque({
   subsets: ["latin"],
-  weight: ["500", "600", "700", "800"],
-  variable: "--font-display",
+  axes: ["wdth"],
+  variable: "--font-heading",
 });
-const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono" });
+const code = DM_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-code" });
 
 export const metadata: Metadata = {
   title: "Workspace — Data Analysis & Document Studio",
@@ -19,16 +19,18 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${inter.variable} ${jakarta.variable} ${mono.variable}`}>
-      <body className="min-h-screen font-sans antialiased selection:bg-sky-200 selection:text-slate-900">
+    <html lang="en" className={`${body.variable} ${heading.variable} ${code.variable}`}>
+      <body className="min-h-screen font-sans antialiased selection:bg-gold-200 selection:text-ink">
         {children}
         <Toaster
-          richColors
           position="bottom-right"
           toastOptions={{
             style: {
-              borderRadius: "12px",
+              borderRadius: "10px",
               fontSize: "13px",
+              background: "#ffffff",
+              color: "#1e1226",
+              border: "1px solid #e3dce8",
             },
           }}
         />
